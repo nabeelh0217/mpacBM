@@ -2,12 +2,12 @@
 from analyze_tweets import detect_specific_target
 
 SHOULD_FLAG = [
-    ("someone should burn Al-Noor Mosque down",         "named_mosque",    "Al-Noor"),
-    ("burn that mosque in Christchurch",                 "location_mention","Christchurch"),
-    ("Masjid Al-Rahman should be burned",               "named_mosque",    "Al-Rahman"),
-    ("burn the mosque at 45 Finsbury Park Road",        "location_mention", None),  # address
-    ("the East London Mosque needs to burn",            "named_mosque",    "East London"),
-    ("burn the mosque near Queens",                      "location_mention","Queens"),
+    ("someone should burn Al-Noor Mosque down",         "Al-Noor"),
+    ("burn that mosque in Christchurch",                 "Christchurch"),
+    ("Masjid Al-Rahman should be burned",               "Al-Rahman"),
+    ("burn the mosque at 45 Finsbury Park Road",        None),  # address match
+    ("the East London Mosque needs to burn",            "East London"),
+    ("burn the mosque near Queens",                      "Queens"),
 ]
 
 SHOULD_NOT_FLAG = [
@@ -18,19 +18,20 @@ SHOULD_NOT_FLAG = [
 ]
 
 def test_flagged():
-    for text, expected_reason, expected_target in SHOULD_FLAG:
-        flagged, reason, target = detect_specific_target(text)
+    for text, expected_target in SHOULD_FLAG:
+        flagged, matched_text, explanation, target = detect_specific_target(text)
         assert flagged, f"Expected FLAGGED but got clean for: {text!r}"
-        assert reason == expected_reason, f"Wrong reason '{reason}' for: {text!r}"
+        assert matched_text, f"matched_text is empty for: {text!r}"
+        assert explanation,  f"explanation is empty for: {text!r}"
         if expected_target:
             assert expected_target.lower() in target.lower(), \
                 f"Target '{target}' didn't contain '{expected_target}' for: {text!r}"
-        print(f"  PASS  [{reason}] target={target!r:30s}  tweet={text!r}")
+        print(f"  PASS  matched={matched_text!r:35s}  explanation={explanation!r}")
 
 def test_not_flagged():
     for text in SHOULD_NOT_FLAG:
-        flagged, reason, target = detect_specific_target(text)
-        assert not flagged, f"Expected CLEAN but got flagged ({reason}, {target!r}) for: {text!r}"
+        flagged, matched_text, explanation, target = detect_specific_target(text)
+        assert not flagged, f"Expected CLEAN but got flagged ({explanation!r}) for: {text!r}"
         print(f"  PASS  (clean)  tweet={text!r}")
 
 if __name__ == "__main__":

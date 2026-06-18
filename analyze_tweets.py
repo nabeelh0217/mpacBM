@@ -52,24 +52,39 @@ _NAME_RE = [re.compile(p) for p in MOSQUE_NAME_PATTERNS]
 _LOC_RE  = [re.compile(p) for p in LOCATION_PATTERNS]
 
 
-def detect_specific_target(text: str) -> tuple[bool, str, str]:
+def detect_specific_target(text: str) -> tuple[bool, str, str, str]:
     """
-    Returns (flagged, reason, extracted_target).
-    Checks for named mosque references first, then location/address markers.
+    Returns (flagged, matched_text, explanation, extracted_target).
+    matched_text  — the exact substring of the tweet that triggered the flag.
+    explanation   — human-readable reason.
+    extracted_target — the mosque name or place name pulled out.
     """
+    if not isinstance(text, str):
+        return False, "", "", ""
+
     for pat in _NAME_RE:
         m = pat.search(text)
         if m:
-            captured = m.group(1) if m.lastindex else m.group(0)
-            return True, "named_mosque", captured.strip()
+            target = (m.group(1) if m.lastindex else m.group(0)).strip()
+            return (
+                True,
+                m.group(0),
+                f"Tweet names a specific mosque: \"{target}\"",
+                target,
+            )
 
     for pat in _LOC_RE:
         m = pat.search(text)
         if m:
-            captured = m.group(1) if m.lastindex else m.group(0)
-            return True, "location_mention", captured.strip()
+            target = (m.group(1) if m.lastindex else m.group(0)).strip()
+            return (
+                True,
+                m.group(0),
+                f"Tweet references a specific location: \"{target}\"",
+                target,
+            )
 
-    return False, "", ""
+    return False, "", "", ""
 
 
 # ---------------------------------------------------------------------------
@@ -80,12 +95,29 @@ TEXT_COLUMN_CANDIDATES = [
     "text", "tweet", "tweet_text", "full_text", "content", "body", "message",
 ]
 
-def find_text_column(fieldnames: list[str]) -> str | None:
+URL_COLUMN_CANDIDATES = [
+    "url", "link", "tweet_url", "tweet_link", "permalink", "tweet_permalink",
+]
+
+ID_COLUMN_CANDIDATES = [
+    "id", "tweet_id", "id_str", "tweetid",
+]
+
+
+def find_column(fieldnames: list[str], candidates: list[str]) -> str | None:
     lower_map = {f.lower().strip(): f for f in fieldnames}
-    for candidate in TEXT_COLUMN_CANDIDATES:
+    for candidate in candidates:
         if candidate in lower_map:
             return lower_map[candidate]
     return None
+
+
+def resolve_tweet_url(row: dict, url_col: str | None, id_col: str | None) -> str:
+    if url_col and row.get(url_col):
+        return str(row[url_col]).strip()
+    if id_col and row.get(id_col):
+        return f"https://x.com/i/web/status/{str(row[id_col]).strip()}"
+    return ""
 
 
 # ---------------------------------------------------------------------------
@@ -110,7 +142,7 @@ def main():
     with input_path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
 
-        text_col = find_text_column(reader.fieldnames or [])
+        text_col = find_column(reader.fieldnames or [], TEXT_COLUMN_CANDIDATES)
         if text_col is None:
             print(
                 f"Could not auto-detect the tweet text column.\n"
@@ -119,22 +151,32 @@ def main():
             )
             sys.exit(1)
 
+        url_col = find_column(reader.fieldnames or [], URL_COLUMN_CANDIDATES)
+        id_col  = find_column(reader.fieldnames or [], ID_COLUMN_CANDIDATES)
         print(f"Using column '{text_col}' as tweet text.")
+        if url_col:
+            print(f"Using column '{url_col}' as tweet URL.")
+        elif id_col:
+            print(f"No URL column found; will construct URL from '{id_col}'.")
+        else:
+            print("No URL or ID column found; tweet_url will be empty.")
+
         base_fields = reader.fieldnames or []
 
         for row in reader:
             total += 1
             tweet_text = row.get(text_col, "")
-            flagged, reason, target = detect_specific_target(tweet_text)
+            flagged, matched_text, explanation, target = detect_specific_target(tweet_text)
             if flagged:
-                row["flagged"]           = True
-                row["detection_reason"]  = reason
+                row["matched_text"]      = matched_text
+                row["explanation"]       = explanation
                 row["extracted_target"]  = target
+                row["tweet_url"]         = resolve_tweet_url(row, url_col, id_col)
                 flagged_rows.append(row)
 
     print(f"Scanned {total} tweets — {len(flagged_rows)} flagged.")
 
-    out_fields = base_fields + ["flagged", "detection_reason", "extracted_target"]
+    out_fields = base_fields + ["matched_text", "explanation", "extracted_target", "tweet_url"]
     with output_path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=out_fields, extrasaction="ignore")
         writer.writeheader()
