@@ -92,11 +92,11 @@ def detect_specific_target(text: str) -> tuple[bool, str, str, str]:
 # ---------------------------------------------------------------------------
 
 TEXT_COLUMN_CANDIDATES = [
-    "text", "tweet", "tweet_text", "full_text", "content", "body", "message",
+    "post text", "text", "tweet", "tweet_text", "full_text", "content", "body", "message",
 ]
 
 URL_COLUMN_CANDIDATES = [
-    "url", "link", "tweet_url", "tweet_link", "permalink", "tweet_permalink",
+    "tweet url", "url", "link", "tweet_url", "tweet_link", "permalink", "tweet_permalink",
 ]
 
 ID_COLUMN_CANDIDATES = [
