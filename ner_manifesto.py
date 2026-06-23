@@ -52,6 +52,43 @@ LABEL_ORDER = [
 # Text loading
 # ---------------------------------------------------------------------------
 
+def _looks_doubled(text: str, sample: int = 4000) -> bool:
+    """True if text appears to have every glyph duplicated (e.g. 'tthhee').
+
+    Watermarked / anti-copy PDFs draw each glyph twice, so extraction yields
+    doubled characters. Normal English has an adjacent-identical-character rate
+    well under ~5%; uniformly doubled text is above ~60%.
+    """
+    s = "".join(text.split())[:sample]          # ignore whitespace for the test
+    if len(s) < 20:
+        return False
+    pairs = sum(1 for i in range(len(s) - 1) if s[i] == s[i + 1])
+    return pairs / (len(s) - 1) > 0.40
+
+
+def _collapse_doubled(text: str) -> str:
+    """Reverse uniform glyph-doubling, per word, by halving each identical run.
+
+    'tthhee mmaallee' -> 'the male'. Only call when _looks_doubled() is True,
+    otherwise legitimate double letters (e.g. 'all', 'see') would be damaged.
+    """
+    out = []
+    for token in re.split(r"(\s+)", text):       # keep the whitespace tokens
+        if token.isspace() or not token:
+            out.append(token)
+            continue
+        rebuilt, i = [], 0
+        while i < len(token):
+            j = i
+            while j < len(token) and token[j] == token[i]:
+                j += 1
+            run = j - i
+            rebuilt.append(token[i] * max(1, run // 2))   # doubled run -> half
+            i = j
+        out.append("".join(rebuilt))
+    return "".join(out)
+
+
 def load_text(path: Path) -> str:
     suffix = path.suffix.lower()
     if suffix == ".pdf":
@@ -62,15 +99,34 @@ def load_text(path: Path) -> str:
                 "pdfplumber is required for PDF input. "
                 "Install it with: pip install pdfplumber"
             )
-        pages = []
-        with pdfplumber.open(path) as pdf:
-            for page in pdf.pages:
-                t = page.extract_text()
+
+        def _join(pages_obj, **extract_kw):
+            out = []
+            for page in pages_obj:
+                t = page.extract_text(**extract_kw)
                 if t:
-                    pages.append(t)
-        return "\n".join(pages)
+                    out.append(t)
+            return "\n".join(out)
+
+        with pdfplumber.open(path) as pdf:
+            # 1) primary: drop glyphs drawn on top of each other (watermark dupes)
+            text = _join(p.dedupe_chars(tolerance=1) for p in pdf.pages)
+            # 2) fallback: ignore font/size, widen tolerance
+            if _looks_doubled(text):
+                text = _join(
+                    p.dedupe_chars(tolerance=2, extra_attrs=()) for p in pdf.pages
+                )
+        # 3) last resort: string-level de-double if glyph dedupe didn't catch it
+        if _looks_doubled(text):
+            print("  Note: detected doubled-glyph text; applying de-duplication fallback.")
+            text = _collapse_doubled(text)
+        return text
     else:
-        return path.read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if _looks_doubled(text):
+            print("  Note: input looks doubled; applying de-duplication.")
+            text = _collapse_doubled(text)
+        return text
 
 
 # ---------------------------------------------------------------------------
