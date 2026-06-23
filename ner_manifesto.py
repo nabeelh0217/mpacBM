@@ -102,6 +102,7 @@ def run_ner(text: str):
             clean = re.sub(r"\s{2,}", " ", clean)
             if not clean:
                 continue
+            # grab the sentence as context
             sent = ent.sent.text.strip().replace("\n", " ")
             sent = re.sub(r"\s{2,}", " ", sent)
             entities.append({
@@ -131,6 +132,7 @@ def build_report(entities: list[dict], doc_stats: dict, source_name: str) -> str
         lines.append(f"  {title}")
         hr()
 
+    # ── Header ──
     hr("=")
     lines.append(f"  NER ANALYSIS REPORT")
     lines.append(f"  Source : {source_name}")
@@ -141,6 +143,7 @@ def build_report(entities: list[dict], doc_stats: dict, source_name: str) -> str
     )
     lines.append(f"  Total entity mentions : {len(entities):,}")
 
+    # ── Type summary table ──
     section("ENTITY TYPE OVERVIEW")
     by_label = defaultdict(list)
     for e in entities:
@@ -162,6 +165,7 @@ def build_report(entities: list[dict], doc_stats: dict, source_name: str) -> str
         )
     lines.append("")
 
+    # ── Per-type detail ──
     section("ENTITY DETAILS  (top entities per type, with example context)")
 
     for label in ordered:
@@ -174,6 +178,7 @@ def build_report(entities: list[dict], doc_stats: dict, source_name: str) -> str
         lines.append(f"  {len(texts):,} mentions  |  {len(counter):,} unique")
         lines.append("  " + "─" * 68)
 
+        # build a context map: entity text → first example sentence
         context_map: dict[str, str] = {}
         for e in entities:
             if e["label"] == label and e["text"] not in context_map:
@@ -181,6 +186,7 @@ def build_report(entities: list[dict], doc_stats: dict, source_name: str) -> str
 
         for rank, (ent_text, count) in enumerate(top, 1):
             ctx = context_map.get(ent_text, "")
+            # truncate context to 120 chars
             if len(ctx) > 120:
                 ctx = ctx[:117] + "…"
             lines.append(f"  {rank:>3}. {ent_text!r:<45}  x{count}")
@@ -192,6 +198,7 @@ def build_report(entities: list[dict], doc_stats: dict, source_name: str) -> str
                 )
                 lines.append(wrapped)
 
+    # ── Co-mention summary: top PERSON × ORG ──
     persons = [e["text"] for e in entities if e["label"] == "PERSON"]
     orgs    = [e["text"] for e in entities if e["label"] == "ORG"]
     gpes    = [e["text"] for e in entities if e["label"] == "GPE"]
@@ -210,6 +217,7 @@ def build_report(entities: list[dict], doc_stats: dict, source_name: str) -> str
                 bar = "█" * min(count, 40)
                 lines.append(f"    {ent_text:<40} {count:>5}  {bar}")
 
+    # ── Footer ──
     lines.append("")
     hr()
     lines.append("  End of report")
