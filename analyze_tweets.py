@@ -22,30 +22,67 @@ from pathlib import Path
 #   "Al-Noor Mosque", "Masjid Al-Rahman", "the Finsbury Park mosque",
 #   "Dar Al-Hijra mosque", "East London Mosque"
 MOSQUE_NAME_PATTERNS = [
-    # "X Mosque" or "X Masjid" where X is a proper-noun-looking word/phrase
+    # "X Mosque" — one or more capitalised words; _is_likely_name filters generic words
     r'\b([A-Z][A-Za-z\'\-]+(?:\s+[A-Z][A-Za-z\'\-]+){0,4})\s+[Mm]osque\b',
     # "Masjid X"
     r'\b[Mm]asjid\s+([A-Za-z][A-Za-z\'\-]+(?:\s+[A-Za-z\'\-]+){0,4})\b',
     # "the X mosque" — lowercased name after "the"
     r'\bthe\s+([A-Z][A-Za-z\'\-]+(?:\s+[A-Z][A-Za-z\'\-]+){0,3})\s+mosque\b',
-    # Possessive: "X's mosque"
-    r'\b([A-Z][A-Za-z\'\-]+(?:\'s)?)\s+mosque\b',
+    # Possessive: "X's mosque" — single proper name with apostrophe-s
+    r"\b([A-Z][A-Za-z\'\-]+'s)\s+mosque\b",
 ]
 
 # Location / address patterns — matches things like:
 #   "123 Main St", "on Finsbury Park Road", "in Christchurch",
-#   "mosque in [City]", street-level addresses near "mosque"
+#   "mosque in [City]"
 LOCATION_PATTERNS = [
     # Street address: digits followed by street name
     r'\b\d+\s+[A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,3}\s+(?:St(?:reet)?|Ave(?:nue)?|Rd|Road|Blvd|Boulevard|Dr(?:ive)?|Ln|Lane|Ct|Court|Way|Pl(?:ace)?|Pkwy|Parkway)\b',
-    # "mosque in/at/on [City or Place]"
+    # "mosque in/at/on/near [City or Place]"
     r'\b[Mm]osque\s+(?:in|at|on|near)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,3})\b',
-    # "in/at/near [Place] mosque"
+    # "in/at/near/outside/around [Place] mosque"
     r'\b(?:in|at|near|outside|around)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,3})\s+[Mm]osque\b',
-    # Neighbourhood / district names commonly associated with mosque attacks in news
-    # e.g. "Finsbury Park", "Christchurch", "Quebec City" — kept generic so it's not exhaustive
-    r'\b(?:mosque|masjid)\b.{0,60}?\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)\b',
 ]
+
+# Words that appear capitalised at sentence starts or in general context
+# but are NOT mosque/place names.
+_NOT_A_NAME = {
+    # pronouns / determiners
+    'a', 'an', 'the', 'this', 'that', 'these', 'those',
+    'i', 'we', 'you', 'he', 'she', 'it', 'they',
+    'my', 'our', 'your', 'his', 'her', 'its', 'their',
+    # quantifiers
+    'all', 'every', 'each', 'any', 'some', 'many', 'most', 'few', 'both', 'no', 'another',
+    # conjunctions / common prepositions
+    'and', 'but', 'or', 'so', 'yet', 'for', 'nor',
+    'if', 'then', 'when', 'while', 'as', 'since', 'until', 'after', 'before',
+    # common sentence-starting verbs
+    'burn', 'bomb', 'destroy', 'attack', 'kill', 'blow', 'set', 'light', 'fire',
+    'let', 'go', 'come', 'get', 'put', 'make', 'take', 'see', 'do', 'say',
+    'want', 'need', 'hope', 'wish', 'think', 'know', 'watch', 'stop', 'burn',
+    # common adverbs / adjectives
+    'just', 'now', 'still', 'also', 'even', 'only', 'very', 'too',
+    'here', 'there', 'how', 'why', 'what', 'who', 'which', 'where',
+    # religion / ideology — too generic on their own
+    'islam', 'muslim', 'muslims', 'islamic', 'allah',
+    'christian', 'christianity', 'jewish', 'jew', 'jews',
+    # days / months
+    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+    'january', 'february', 'march', 'april', 'june', 'july',
+    'august', 'september', 'october', 'november', 'december',
+    # social media / generic nouns
+    'twitter', 'facebook', 'instagram', 'youtube', 'reddit', 'tiktok',
+    'today', 'tomorrow', 'yesterday', 'people', 'time', 'they',
+}
+
+
+def _is_likely_name(target: str) -> bool:
+    """Return True if the extracted target looks like a real name/place."""
+    if not target or len(target) < 3:
+        return False
+    words = target.lower().split()
+    return not all(w in _NOT_A_NAME for w in words)
+
 
 # Compile all patterns
 _NAME_RE = [re.compile(p) for p in MOSQUE_NAME_PATTERNS]
@@ -66,6 +103,8 @@ def detect_specific_target(text: str) -> tuple[bool, str, str, str]:
         m = pat.search(text)
         if m:
             target = (m.group(1) if m.lastindex else m.group(0)).strip()
+            if not _is_likely_name(target):
+                continue
             return (
                 True,
                 m.group(0),
@@ -77,6 +116,8 @@ def detect_specific_target(text: str) -> tuple[bool, str, str, str]:
         m = pat.search(text)
         if m:
             target = (m.group(1) if m.lastindex else m.group(0)).strip()
+            if not _is_likely_name(target):
+                continue
             return (
                 True,
                 m.group(0),
